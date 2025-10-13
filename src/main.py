@@ -27,6 +27,9 @@ RIDIBOOKS_API_URL = "https://ridibooks.com/apps/search/search"
 # Number of search results to display
 SEARCH_RESULT_SIZE = 7
 
+# Adult content filter (n: include adult content, y: exclude adult content)
+ADULT_EXCLUDE = "n"
+
 
 class RidibooksSearchPlugin(Plugin):
     api: PublicAPI
@@ -121,7 +124,7 @@ class RidibooksSearchPlugin(Plugin):
             # Make API request to Ridibooks
             params: dict[str, Any] = {
                 "keyword": search_term,
-                "adult_exclude": "n",
+                "adult_exclude": ADULT_EXCLUDE,
                 "where": ["book", "author"],
                 "what": "instant",
                 "size": SEARCH_RESULT_SIZE,
@@ -150,8 +153,12 @@ class RidibooksSearchPlugin(Plugin):
                 if not title:
                     title = book.get("title", "").strip()
 
-                # Format full title with parent tab
-                full_title = f"{parent_tab_prefix}{title}"
+                # Check age limit and add 19+ emoji if needed
+                age_limit = book.get("age_limit", 0)
+                age_emoji = "🔞 " if age_limit >= 19 else ""
+
+                # Format full title with parent tab and age emoji
+                full_title = f"{parent_tab_prefix}{age_emoji}{title}"
 
                 # Get authors
                 authors_info = book.get("authors_info", [])
