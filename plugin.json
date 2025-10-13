@@ -1,0 +1,20 @@
+{
+  "Id": "4B39A23D-761A-497D-B13B-2C01474B5EC1",
+  "TriggerKeywords": [
+    "book"
+  ],
+  "Name": "ridibooks-search 리디북스 검색",
+  "Description": "Searching books in ridibooks",
+  "Author": "Tim Lee <hwiorn@gmail.com>",
+  "Version": "0.0.1",
+  "MinWoxVersion": "2.0.0",
+  "Runtime": "python",
+  "Website": "https://github.com/hwiorn/Wox.Plugin.Ridibooks.Search",
+  "Entry": "RidibooksSearch/main.py",
+  "Icon": "relative:image/app.png",
+  "SupportedOS": [
+    "windows",
+    "linux",
+    "darwin"
+  ]
+}
