@@ -1,9 +1,10 @@
-platform import
+import platform
 import subprocess
-import urllib.parse
 import webbrowser
+from typing import Any
 
 import httpx
+from bs4 import BeautifulSoup
 
 from wox_plugin import (
     ActionContext,
@@ -21,7 +22,10 @@ from wox_plugin import (
 )
 
 # Ridibooks API endpoint
-KYOBOBOOKS_API_URL = "https://search.kyobobook.co.kr/srp/api/v1/search/autocomplete/shop"
+RIDIBOOKS_API_URL = "https://ridibooks.com/apps/search/search"
+
+# Number of search results to display
+SEARCH_RESULT_SIZE = 7
 
 
 class RidibooksSearchPlugin(Plugin):
@@ -58,6 +62,53 @@ class RidibooksSearchPlugin(Plugin):
         except Exception as e:
             await self.api.log(Context.new(), "error", f"Failed to copy URL: {str(e)}")
 
+    def _html_to_text(self, html: str) -> str:
+        """Convert HTML to plain text and replace newlines with spaces"""
+        if not html:
+            return ""
+        soup = BeautifulSoup(html, "html.parser")
+        text = soup.get_text(strip=True)
+        # Replace all newlines with spaces
+        text = text.replace("\n", " ").replace("\r", " ")
+        # Replace multiple spaces with single space
+        while "  " in text:
+            text = text.replace("  ", " ")
+        return text
+
+    def _format_authors(self, authors_info: list) -> str:
+        """Format authors from authors_info list"""
+        if not authors_info:
+            return ""
+
+        author_names = []
+        for author in authors_info:
+            # Use alias_name if available, otherwise use name
+            name = author.get("alias_name") or author.get("name", "")
+            if name:
+                author_names.append(name)
+
+        return ", ".join(author_names)
+
+    def _format_prices(self, prices_info: list) -> str:
+        """Format price information"""
+        if not prices_info:
+            return ""
+
+        price_parts = []
+        for price_item in prices_info:
+            price = price_item.get("price", 0)
+            price_type = price_item.get("type", "")
+
+            if price_type == "normal":
+                price_parts.append(f"구매: {price:,}원")
+            elif price_type == "rent":
+                if price == 0:
+                    price_parts.append("무료보기")
+                else:
+                    price_parts.append(f"대여: {price:,}원")
+
+        return " | ".join(price_parts)
+
     async def query(self, ctx: Context, query: Query) -> list[Result]:
         results: list[Result] = []
         search_term = query.search.strip() if query.search else ""
@@ -68,65 +119,77 @@ class RidibooksSearchPlugin(Plugin):
 
         try:
             # Make API request to Ridibooks
-            params = {"keyword": search_term.replace(" ", "+")}
-            response = await self.http_client.get(KYOBOBOOKS_API_URL, params=params)
+            params: dict[str, Any] = {
+                "keyword": search_term,
+                "adult_exclude": "n",
+                "where": ["book", "author"],
+                "what": "instant",
+                "size": SEARCH_RESULT_SIZE,
+                "site": "ridi-store",
+            }
+            response = await self.http_client.get(RIDIBOOKS_API_URL, params=params)
             response.raise_for_status()
 
             # Parse JSON response
             data = response.json()
-            result_documents = data.get("data", {}).get("resultDocuments", [])
+            books = data.get("book", {}).get("books", [])
 
             # Convert each result to Wox Result
-            for item in result_documents:
-                prod_id = item.get("SALE_CMDTID", "")
-                prod_type_code = item.get("SALE_CMDT_DVSN_CODE_SUB", "")
+            for book in books:
+                # Get book ID
+                book_id = book.get("b_id", "")
+                if not book_id:
+                    continue
 
-                # Map product type code to Korean label
-                prod_type_map = {
-                    "KOR": "[국내도서] ",
-                    "ENG": "[서양도서] ",
-                    "FUD": "[바로펀딩] ",
-                    "GFT": "[기프트] ",
-                    "EBK": "[EBOOK] ",
-                }
-                prod_type = prod_type_map.get(prod_type_code, "")
+                # Get parent tab (웹툰, 도서, etc.)
+                parent_tab = book.get("parent_tab", "")
+                parent_tab_prefix = f"[{parent_tab}] " if parent_tab else ""
 
-                # Parse fields from TOT_RELATE_HTML_LIST
-                fields = item.get("TOT_RELATE_HTML_LIST", "").split("$@")
+                # Get title
+                title = book.get("web_title_title", "").strip()
+                if not title:
+                    title = book.get("title", "").strip()
 
-                # Extract fields based on API response structure
-                prod_category = ""
-                author = ""
-                publisher = ""
-                image_url = ""
-                snippet = ""
+                # Format full title with parent tab
+                full_title = f"{parent_tab_prefix}{title}"
 
-                if len(fields) > 1:
-                    prod_category = urllib.parse.unquote(fields[1])
-                if len(fields) > 3:
-                    author = urllib.parse.unquote(fields[3])
-                if len(fields) > 4:
-                    publisher = urllib.parse.unquote(fields[4])
-                if len(fields) > 14:
-                    image_url = urllib.parse.unquote(fields[14])
-                if len(fields) > 21:
-                    snippet = urllib.parse.unquote(fields[21])
+                # Get authors
+                authors_info = book.get("authors_info", [])
+                authors = self._format_authors(authors_info)
 
-                # Get book title
-                book_title = urllib.parse.unquote(item.get("CMDT_NAME", ""))
+                # Get description (convert HTML to plain text)
+                desc_html = book.get("desc", "")
+                desc = self._html_to_text(desc_html)
+                # Limit description length
+                if len(desc) > 200:
+                    desc = desc[:200] + "..."
 
-                # Construct title with author and category info
-                author_info = f" - {author}" if author else ""
-                category_info = f" ({prod_category})" if prod_category else ""
-                title = f"{prod_type}{book_title}{author_info}{category_info}"
+                # Get price information
+                prices_info = book.get("prices_info", [])
+                price_text = self._format_prices(prices_info)
 
-                # Construct subtitle with publisher and snippet
-                pub_info = f"[{publisher}]" if publisher else ""
-                sub_title_parts = [pub_info, snippet] if pub_info else [snippet]
-                sub_title = " ".join(filter(None, sub_title_parts)) or "교보문고 도서 검색 결과"
+                # Get publisher
+                publisher = book.get("publisher", "")
+
+                # Build subtitle with author, publisher, price, and description
+                subtitle_parts = []
+                if authors:
+                    subtitle_parts.append(f"저자: {authors}")
+                if publisher:
+                    subtitle_parts.append(f"출판: {publisher}")
+                if price_text:
+                    subtitle_parts.append(price_text)
+                if desc:
+                    subtitle_parts.append(desc)
+
+                sub_title = " | ".join(subtitle_parts) if subtitle_parts else "리디북스 도서 검색 결과"
+
+                # Get cover image
+                cover = book.get("cover", {})
+                image_url = cover.get("small", "")
 
                 # Construct URL
-                url = f"https://product.kyobobook.co.kr/detail/{prod_id}"
+                url = f"https://ridibooks.com/books/{book_id}"
 
                 # Build actions
                 actions = [
@@ -145,7 +208,7 @@ class RidibooksSearchPlugin(Plugin):
                 if image_url and image_url.startswith("http"):
                     results.append(
                         Result(
-                            title=title,
+                            title=full_title,
                             sub_title=sub_title,
                             icon=WoxImage(
                                 image_type=WoxImageType.RELATIVE,
@@ -162,7 +225,7 @@ class RidibooksSearchPlugin(Plugin):
                 else:
                     results.append(
                         Result(
-                            title=title,
+                            title=full_title,
                             sub_title=sub_title,
                             icon=WoxImage(
                                 image_type=WoxImageType.RELATIVE,
@@ -177,7 +240,7 @@ class RidibooksSearchPlugin(Plugin):
             results.append(
                 Result(
                     title="검색 시간 초과",
-                    sub_title="교보문고 API 응답 시간이 초과되었습니다. 다시 시도해주세요.",
+                    sub_title="리디북스 API 응답 시간이 초과되었습니다. 다시 시도해주세요.",
                     icon=WoxImage(
                         image_type=WoxImageType.RELATIVE,
                         image_data="image/app.png",
@@ -188,7 +251,7 @@ class RidibooksSearchPlugin(Plugin):
             results.append(
                 Result(
                     title="검색 오류",
-                    sub_title=f"교보문고 API 호출 중 오류가 발생했습니다: {str(e)}",
+                    sub_title=f"리디북스 API 호출 중 오류가 발생했습니다: {str(e)}",
                     icon=WoxImage(
                         image_type=WoxImageType.RELATIVE,
                         image_data="image/app.png",

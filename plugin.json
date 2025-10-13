@@ -4,7 +4,7 @@
     "book"
   ],
   "Name": "ridibooks-search 리디북스 검색",
-  "Description": "Searching books in ridibooks",
+  "Description": "리디북스에서 책을 실시간 검색합니다 (Search books on Ridibooks in real-time)",
   "Author": "Tim Lee <hwiorn@gmail.com>",
   "Version": "0.0.1",
   "MinWoxVersion": "2.0.0",
