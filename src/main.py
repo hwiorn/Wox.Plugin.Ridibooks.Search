@@ -116,9 +116,23 @@ class RidibooksSearchPlugin(Plugin):
 
         return " | ".join(price_parts)
 
+    def _extract_search_term(self, query: Query) -> str:
+        """Extract search term for both dedicated triggers and shared 'book ' global prefix."""
+        raw_search = query.search.strip() if query.search else ""
+        if not raw_search:
+            return ""
+
+        if query.is_global_query():
+            parts = raw_search.split(maxsplit=1)
+            if len(parts) == 2 and parts[0].lower() == "book":
+                return parts[1].strip()
+            return ""
+
+        return raw_search
+
     async def query(self, ctx: Context, query: Query) -> list[Result]:
         results: list[Result] = []
-        search_term = query.search.strip() if query.search else ""
+        search_term = self._extract_search_term(query)
 
         # Return empty results if search term is empty
         if not search_term:

@@ -1,12 +1,14 @@
 {
   "Id": "9CBB0150-F0F2-4886-AF11-89BA6061F3BC",
   "TriggerKeywords": [
-    "book"
+    "*",
+    "ridi",
+    "rb"
   ],
   "Name": "ridibooks-search 리디북스 검색",
   "Description": "리디북스에서 책을 실시간 검색합니다 (Search books on Ridibooks in real-time)",
   "Author": "Tim Lee <hwiorn@gmail.com>",
-  "Version": "0.0.2",
+  "Version": "0.0.3",
   "MinWoxVersion": "2.0.0",
   "Runtime": "python",
   "Website": "https://github.com/hwiorn/Wox.Plugin.Ridibooks.Search",
