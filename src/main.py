@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from wox_plugin import (
     ActionContext,
     Context,
+    LogLevel,
     Plugin,
     PluginInitParams,
     PublicAPI,
@@ -39,14 +40,17 @@ class RidibooksSearchPlugin(Plugin):
         self.api = init_params.api
         self.http_client = httpx.AsyncClient(timeout=10.0)
 
-    async def open_url_action(self, ctx: ActionContext) -> None:
+    async def open_url_action(self, ctx: Context, action_context: ActionContext) -> None:
         """Open the book URL in browser"""
-        url = ctx.context_data
-        webbrowser.open(url)
+        url = action_context.context_data.get("url", "")
+        if url:
+            webbrowser.open(url)
 
-    async def copy_url_action(self, ctx: ActionContext) -> None:
+    async def copy_url_action(self, ctx: Context, action_context: ActionContext) -> None:
         """Copy the book URL to clipboard"""
-        url = ctx.context_data
+        url = action_context.context_data.get("url", "")
+        if not url:
+            return
         system = platform.system()
 
         try:
@@ -61,9 +65,9 @@ class RidibooksSearchPlugin(Plugin):
             elif system == "Windows":
                 subprocess.run(["clip"], input=url.encode(), check=True)
 
-            await self.api.notify(Context.new(), "URL이 클립보드에 복사되었습니다")
+            await self.api.notify(ctx, "URL이 클립보드에 복사되었습니다")
         except Exception as e:
-            await self.api.log(Context.new(), "error", f"Failed to copy URL: {str(e)}")
+            await self.api.log(ctx, LogLevel.ERROR, f"Failed to copy URL: {str(e)}")
 
     def _html_to_text(self, html: str) -> str:
         """Convert HTML to plain text and replace newlines with spaces"""
@@ -199,15 +203,18 @@ class RidibooksSearchPlugin(Plugin):
                 url = f"https://ridibooks.com/books/{book_id}"
 
                 # Build actions
+                action_context_data = {"url": url}
                 actions = [
                     ResultAction(
                         name="Open URL",
                         action=self.open_url_action,
                         is_default=True,
+                        context_data=action_context_data,
                     ),
                     ResultAction(
                         name="Copy URL",
                         action=self.copy_url_action,
+                        context_data=action_context_data,
                     ),
                 ]
 
@@ -225,7 +232,6 @@ class RidibooksSearchPlugin(Plugin):
                                 preview_type=WoxPreviewType.IMAGE,
                                 preview_data=image_url,
                             ),
-                            context_data=url,
                             actions=actions,
                         )
                     )
@@ -238,7 +244,6 @@ class RidibooksSearchPlugin(Plugin):
                                 image_type=WoxImageType.RELATIVE,
                                 image_data="image/app.png",
                             ),
-                            context_data=url,
                             actions=actions,
                         )
                     )
